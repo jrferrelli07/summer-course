@@ -9,6 +9,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 import yaml
+from provenance import generate_committed, check_executed_code, resolve
 
 ROOT = Path(__file__).resolve().parents[2]
 STATES = ("completed", "in_progress", "pending", "cancelled")
@@ -86,23 +87,15 @@ def summarize(plans):
             "unclassified_plans": sum(p["kind"] in {"invalid", "unclassified", "legacy"} for p in plans),
             "pointer_or_historical": sum(p["kind"] in {"pointer", "historical"} for p in plans)}
 
-def generate(root, config):
-    paths = tracked_paths(root, config["plan_roots"])
-    digest = hashlib.sha256()
-    plans = []
-    for path in paths:
-        p = root / path
-        if p.is_symlink() or not p.is_file() or not p.resolve().is_relative_to(root.resolve()):
-            raise ValueError("Plan is not a regular in-repository file")
-        raw = p.read_bytes()
-        if len(raw) > 8_000_000:
-            raise ValueError("Plan exceeds size bound")
-        digest.update(path.encode("utf-8") + b"\0" + hashlib.sha256(raw).digest())
-        plans.append(parse_plan(path, raw))
-    return {"schema_version": 1, "repository": config["repository"],
-            "default_branch": config["default_branch"], "coverage": "configured_roots" if config["plan_roots"] else "no_configured_plan_roots",
-            "plan_roots": config["plan_roots"], "input_sha256": digest.hexdigest(),
-            "summary": summarize(plans), "plans": plans}
+def generate(root, config=None, revision="HEAD"):
+    # config parameter is retained for API compatibility; never use caller/worktree config.
+    revision = resolve(root, revision)
+    check_executed_code(root, revision)
+    data = generate_committed(root, parse_plan, summarize, revision)
+    if config is not None:
+        if (config.get("repository") != data["repository"] or config.get("default_branch") != data["default_branch"] or sorted(config.get("plan_roots", [])) != data["plan_roots"]):
+            raise ValueError("caller configuration differs from committed configuration")
+    return data
 
 def md(value):
     return str(value).replace("|", "&#124;").replace("\r", " ").replace("\n", " ").replace("<", "&lt;").replace(">", "&gt;")
@@ -111,6 +104,8 @@ def render(data):
     s = data["summary"]
     lines = ["# Current status", "", "Generated from declared plan metadata by .github/status/generate.py; not verified acceptance, production readiness, or local worktree status.", "",
              "Coverage: " + data["coverage"], "",
+             "Source revision: " + data.get("provenance", {}).get("source_revision", "unknown"), "",
+             "Input fingerprint: " + str(data.get("input_sha256", "unknown")), "",
              f"Plan documents: {s['plan_documents']} | Tracked: {s['tracked_plans']} | Open: {s['open_plans']} | Unclassified/legacy: {s['unclassified_plans']}", "",
              "| Plan | Kind | Declared status | Completed | In progress | Pending | Cancelled |", "|---|---|---|---:|---:|---:|---:|"]
     for p in data["plans"]:
@@ -130,12 +125,12 @@ def self_test():
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--revision", default="HEAD")
     args = parser.parse_args()
     self_test()
     if args.self_test:
         return
-    config = json.loads((ROOT / ".github/status/config.json").read_text(encoding="utf-8"))
-    data = generate(ROOT, config)
+    data = generate(ROOT, revision=args.revision)
     (ROOT / "STATUS_MANIFEST.json").write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     (ROOT / "CURRENT_STATUS.md").write_text(render(data), encoding="utf-8")
 
