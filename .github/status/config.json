@@ -1,0 +1,7 @@
+{
+  "repository": "jrferrelli07/summer-course",
+  "default_branch": "main",
+  "plan_roots": [
+    "plans"
+  ]
+}

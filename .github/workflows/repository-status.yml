@@ -1,0 +1,36 @@
+name: Repository status
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - CURRENT_STATUS.md
+      - STATUS_MANIFEST.json
+      - REPOSITORY_STATUS_INDEX.md
+      - REPOSITORY_STATUS_INDEX.json
+  workflow_dispatch:
+  schedule:
+    - cron: '23 10 * * *'
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: repository-status
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - name: Generate local declared status
+        run: |
+          python3 -m venv "$RUNNER_TEMP/status-venv"
+          "$RUNNER_TEMP/status-venv/bin/python" -m pip install --disable-pip-version-check PyYAML==6.0.2
+          "$RUNNER_TEMP/status-venv/bin/python" .github/status/generate.py
+      - name: Open or update status PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/status/publish.sh main CURRENT_STATUS.md STATUS_MANIFEST.json
