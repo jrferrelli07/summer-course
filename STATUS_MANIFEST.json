@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "repository": "jrferrelli07/summer-course",
+  "default_branch": "main",
+  "plan_roots": [
+    "plans"
+  ],
+  "coverage": "bootstrap_inventory",
+  "source_revision": "d06f034197e917bdf23f81d4b915dd3d166cb09c",
+  "input_sha256": null,
+  "summary": {
+    "plan_documents": 0,
+    "tracked_plans": null,
+    "open_plans": null,
+    "todo_counts": null,
+    "unclassified_plans": null,
+    "pointer_or_historical": null
+  },
+  "plans": []
+}
